@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#030208">
+<title>Tus XV Años · De parte de Axel</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #030208; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: max(22px, env(safe-area-inset-top)) 20px max(26px, env(safe-area-inset-bottom)); z-index: 10; }
+  #top-msg { text-align: center; opacity: 0; transform: translateY(-10px); transition: opacity 1.4s ease, transform 1.4s ease; }
+  #top-msg.visible { opacity: 1; transform: translateY(0); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.34em; text-transform: uppercase; color: rgba(244, 198, 224, 0.78); margin-bottom: 6px; }
+  h1 { font-size: clamp(22px, 6.2vw, 34px); font-weight: 300; letter-spacing: 0.04em; color: #fff; text-shadow: 0 0 22px rgba(255, 135, 200, 0.55), 0 0 44px rgba(130, 170, 255, 0.35); }
+  h1 strong { font-weight: 600; background: linear-gradient(120deg, #ffd1e8, #fff5d6, #b8d8ff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  #controls { display: flex; justify-content: center; gap: 10px; pointer-events: auto; opacity: 0; transition: opacity 1.2s ease 0.4s; }
+  #controls.visible { opacity: 1; }
+  .pill { background: rgba(18, 12, 34, 0.58); border: 1px solid rgba(255, 195, 230, 0.28); color: #fce7f3; padding: 10px 16px; border-radius: 999px; font-size: 12px; letter-spacing: 0.08em; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; transition: transform 0.15s ease, background 0.25s ease, border-color 0.25s ease; }
+  .pill:active { transform: scale(0.94); }
+  .pill.active { background: rgba(236, 72, 153, 0.28); border-color: rgba(255, 180, 225, 0.75); box-shadow: 0 0 18px rgba(236, 72, 153, 0.35); }
+  #start-veil { position: fixed; inset: 0; z-index: 20; background: radial-gradient(circle at 50% 45%, rgba(28, 14, 48, 0.92), #030208 82%); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px; transition: opacity 0.9s ease, visibility 0.9s ease; cursor: pointer; }
+  #start-veil.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  .orb-btn { width: 92px; height: 92px; border-radius: 50%; border: 1px solid rgba(255, 190, 230, 0.55); background: radial-gradient(circle at 35% 30%, rgba(255, 180, 225, 0.35), rgba(110, 70, 200, 0.18)); box-shadow: 0 0 40px rgba(244, 114, 182, 0.4), inset 0 0 24px rgba(255, 255, 255, 0.22); display: flex; align-items: center; justify-content: center; margin-bottom: 24px; animation: pulseOrb 2.6s infinite ease-in-out; }
+  .orb-btn span { font-size: 28px; color: #fff; text-shadow: 0 0 14px #fff; }
+  @keyframes pulseOrb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+  .veil-title { font-size: 22px; font-weight: 300; color: #fff; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .veil-sub { font-size: 13px; color: rgba(235, 210, 245, 0.72); letter-spacing: 0.12em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<canvas id="cosmos"></canvas>
+
+<div id="start-veil">
+  <div class="orb-btn"><span>✦</span></div>
+  <div class="veil-title">Un universo para tus <strong>XV Años</strong></div>
+  <div class="veil-sub">Tocá la pantalla · De parte de Axel</div>
+</div>
+
+<div id="hud">
+  <div id="top-msg">
+    <div class="eyebrow">Tus XV Años · Galaxia Eterna</div>
+    <h1>Feliz Cumpleaños Amor<br><strong>de parte de Axel</strong></h1>
+  </div>
+  <div id="controls">
+    <button class="pill active" data-mode="0">Galaxia</button>
+    <button class="pill" data-mode="1">Rosa XV</button>
+    <button class="pill" data-mode="2">Corazón</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('cosmos');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * DPR);
+    H = Math.floor(window.innerHeight * DPR);
+    canvas.width = W;
+    canvas.height = H;
+    if (gl) gl.viewport(0, 0, W, H);
+  }
+  window.addEventListener('resize', resize, { passive: true });
+  resize();
+
+  const VS = `
+    precision highp float;
+    attribute vec4 a_base;
+    attribute vec4 a_shape;
+    uniform float u_time;
+    uniform float u_mode;
+    uniform vec2 u_res;
+    uniform vec3 u_touch;
+    varying vec3 v_col;
+    varying float v_alpha;
+
+    void main() {
+      float id = a_base.w;
+      float t = u_time;
+
+      float ang = a_base.x + t * (0.14 + 0.24 * (1.0 - a_base.y));
+      float rad = a_base.y * 1.18;
+      vec3 posGal = vec3(
+        cos(ang) * rad,
+        (a_base.z - 0.5) * 0.22 * (1.1 - a_base.y * 0.6),
+        sin(ang) * rad
+      );
+
+      float beat = 1.0 + 0.05 * sin(t * 2.6 + id * 3.0);
+      float rotY = t * 0.42;
+      vec2 sp = a_shape.xy * beat;
+      if (u_mode > 1.5) sp = a_shape.zw * beat;
+      vec3 posForm = vec3(
+        sp.x * cos(rotY),
+        sp.y,
+        sp.x * sin(rotY) + (id - 0.5) * 0.08
+      );
+
+      float blend = clamp(u_mode, 0.0, 1.0);
+      vec3 p = mix(posGal, posForm, blend);
+
+      float camTilt = 0.46;
+      float cy = p.y * cos(camTilt) - p.z * sin(camTilt);
+      float cz = p.y * sin(camTilt) + p.z * cos(camTilt) + 2.35;
+
+      float aspect = u_res.x / max(u_res.y, 1.0);
+      vec2 proj = vec2(p.x / (cz * aspect), cy / cz) * 1.48;
+
+      if (u_touch.z > 0.001) {
+        vec2 d = proj - u_touch.xy;
+        d.x *= aspect;
+        float dist = length(d);
+        float wave = exp(-dist * 5.2) * sin(dist * 18.0 - t * 9.0) * u_touch.z;
+        proj += normalize(d + 1e-4) * wave * 0.14;
+      }
+
+      gl_Position = vec4(proj, 0.0, 1.0);
+      float twinkle = 0.68 + 0.32 * sin(t * 3.4 + id * 62.83);
+      gl_PointSize = clamp((2.6 + id * 3.8) * (2.2 / max(cz, 0.8)) * twinkle, 1.5, 11.0);
+
+      vec3 cGold = vec3(1.0, 0.88, 0.68);
+      vec3 cRose = vec3(1.0, 0.46, 0.78);
+      vec3 cCyan = vec3(0.54, 0.82, 1.0);
+      vec3 baseCol = mix(cRose, cCyan, smoothstep(0.15, 0.95, a_base.y));
+      baseCol = mix(baseCol, cGold, pow(1.0 - a_base.y, 2.2) * 0.85);
+      v_col = mix(baseCol, vec3(1.0, 0.74, 0.88), blend * 0.45);
+      v_alpha = twinkle * (0.45 + 0.55 * (1.0 - a_base.y * 0.45));
+    }
+  `;
+
+  const FS = `
+    precision mediump float;
+    varying vec3 v_col;
+    varying float v_alpha;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float r = dot(c, c) * 4.0;
+      if (r > 1.0) discard;
+      float core = exp(-r * 3.6);
+      float halo = (1.0 - r) * 0.45;
+      gl_FragColor = vec4(v_col * (core + halo * 1.3), (core + halo) * v_alpha);
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  }
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const COUNT = 3600;
+  const data = new Float32Array(COUNT * 8);
+  for (let i = 0; i < COUNT; i++) {
+    const o = i * 8;
+    const arm = (i % 3) * (Math.PI * 2 / 3);
+    const r = Math.pow(Math.random(), 0.78);
+    const spiral = arm + r * 4.6 + (Math.random() - 0.5) * 0.55;
+    data[o] = spiral;
+    data[o + 1] = r;
+    data[o + 2] = Math.random();
+    data[o + 3] = Math.random();
+
+    const theta = (i / COUNT) * Math.PI * 2 * 7.0;
+    const k = 3.5;
+    const roseR = 0.78 * Math.cos(k * theta) * (0.55 + 0.45 * Math.random());
+    data[o + 4] = roseR * Math.cos(theta);
+    data[o + 5] = roseR * Math.sin(theta) + 0.04;
+
+    const ht = (i / COUNT) * Math.PI * 2;
+    const fill = Math.sqrt(Math.random());
+    const hx = 16 * Math.pow(Math.sin(ht), 3);
+    const hy = 13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht);
+    data[o + 6] = (hx / 18.5) * 0.78 * fill;
+    data[o + 7] = (hy / 18.5) * 0.78 * fill + 0.08;
+  }
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+
+  const aBase = gl.getAttribLocation(prog, 'a_base');
+  const aShape = gl.getAttribLocation(prog, 'a_shape');
+  gl.enableVertexAttribArray(aBase);
+  gl.vertexAttribPointer(aBase, 4, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(aShape);
+  gl.vertexAttribPointer(aShape, 4, gl.FLOAT, false, 32, 16);
+
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uMode = gl.getUniformLocation(prog, 'u_mode');
+  const uRes = gl.getUniformLocation(prog, 'u_res');
+  const uTouch = gl.getUniformLocation(prog, 'u_touch');
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+  let audioCtx = null, masterGain = null, musicStarted = false;
+  const LYDIAN = [261.63, 293.66, 329.63, 369.99, 392.00, 440.00, 493.88, 523.25, 587.33, 659.25, 783.99];
+
+  function playChime(freq, vol = 0.11, dur = 2.6) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const sub = audioCtx.createOscillator();
+    const env = audioCtx.createGain();
+    osc.type = 'sine';
+    sub.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    sub.frequency.setValueAtTime(freq * 2.0, now);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(vol, now + 0.04);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(env);
+    sub.connect(env);
+    env.connect(masterGain);
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + dur + 0.05);
+    sub.stop(now + dur + 0.05);
+  }
+
+  function startCelestialAudio() {
+    if (musicStarted) {
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    musicStarted = true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.55;
+
+    const delay = audioCtx.createDelay(1.0);
+    delay.delayTime.value = 0.42;
+    const fb = audioCtx.createGain();
+    fb.gain.value = 0.44;
+    delay.connect(fb);
+    fb.connect(delay);
+    masterGain.connect(delay);
+    delay.connect(audioCtx.destination);
+    masterGain.connect(audioCtx.destination);
+
+    [130.81, 196.00, 246.94].forEach((f, idx) => {
+      const pad = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      pad.type = 'sine';
+      pad.frequency.value = f;
+      g.gain.value = 0.032 - idx * 0.006;
+      pad.connect(g);
+      g.connect(masterGain);
+      pad.start();
+    });
+
+    let step = 0;
+    const seq = [0, 2, 4, 6, 7, 9, 7, 4, 3, 5, 7, 10, 8, 6, 4, 2];
+    setInterval(() => {
+      if (audioCtx.state === 'running') {
+        playChime(LYDIAN[seq[step % seq.length]], 0.075, 2.8);
+        step++;
+      }
+    }, 680);
+  }
+
+  let targetMode = 0, currentMode = 0;
+  let touchX = 0, touchY = 0, touchPower = 0;
+
+  function triggerTouch(clientX, clientY, sound = false) {
+    touchX = (clientX / window.innerWidth) * 2 - 1;
+    touchY = -((clientY / window.innerHeight) * 2 - 1);
+    touchPower = 1.0;
+    if (sound) {
+      const idx = Math.floor(((touchX + 1) * 0.5) * LYDIAN.length);
+      playChime(LYDIAN[Math.max(0, Math.min(LYDIAN.length - 1, idx))], 0.13, 2.2);
+    }
+  }
+
+  const veil = document.getElementById('start-veil');
+  veil.addEventListener('pointerdown', (e) => {
+    startCelestialAudio();
+    veil.classList.add('hidden');
+    document.getElementById('top-msg').classList.add('visible');
+    document.getElementById('controls').classList.add('visible');
+    triggerTouch(e.clientX, e.clientY, true);
+  });
+
+  window.addEventListener('pointerdown', (e) => {
+    if (!veil.classList.contains('hidden')) return;
+    startCelestialAudio();
+    triggerTouch(e.clientX, e.clientY, true);
+  }, { passive: true });
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.buttons > 0 || e.pointerType === 'touch') {
+      triggerTouch(e.clientX, e.clientY, false);
+    }
+  }, { passive: true });
+
+  document.querySelectorAll('.pill').forEach(btn => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      targetMode = parseFloat(btn.dataset.mode);
+      playChime(LYDIAN[Math.floor(Math.random() * LYDIAN.length)], 0.11, 2.0);
+    });
+  });
+
+  const t0 = performance.now();
+  function render(now) {
+    const t = (now - t0) * 0.001;
+    currentMode += (targetMode - currentMode) * 0.045;
+    touchPower *= 0.94;
+
+    gl.clearColor(0.012, 0.008, 0.032, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform1f(uTime, t);
+    gl.uniform1f(uMode, currentMode);
+    gl.uniform2f(uRes, W, H);
+    gl.uniform3f(uTouch, touchX, touchY, touchPower);
+    gl.drawArrays(gl.POINTS, 0, COUNT);
+
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
